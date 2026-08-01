@@ -14,7 +14,11 @@ export default async function AppLayout({
     redirect("/login");
   }
 
-  await checkInvestmentPriceReminders();
+  try {
+    await checkInvestmentPriceReminders();
+  } catch (error) {
+    console.error("Investment reminder check failed:", error);
+  }
 
   return (    <AppShell
       user={{

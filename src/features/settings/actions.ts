@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/db";
-import { requireAuth } from "@/lib/auth-server";
+import { requireAuth, getSession } from "@/lib/auth-server";
 import { settingsSchema, type SettingsInput } from "@/lib/validators";
 import type { ActionResult } from "@/features/accounts/actions";
 import { decimalToNumber } from "@/lib/utils";
@@ -128,7 +128,9 @@ export async function getPendingInvestmentPriceReminder() {
 }
 
 export async function checkInvestmentPriceReminders() {
-  const session = await requireAuth();
+  const session = await getSession();
+  if (!session?.user) return;
+
   const period = getActiveInvestmentReminderPeriod();
 
   if (!period) return;
