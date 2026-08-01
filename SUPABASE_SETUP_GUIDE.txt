@@ -1,0 +1,193 @@
+================================================================================
+  FINANCE TRACKER — SUPABASE POSTGRESQL SETUP GUIDE
+================================================================================
+
+This guide walks you through creating a Supabase project and retrieving the
+database URLs needed for Finance Tracker (.env file).
+
+
+--------------------------------------------------------------------------------
+STEP 1: CREATE A SUPABASE ACCOUNT & PROJECT
+--------------------------------------------------------------------------------
+
+1. Go to https://supabase.com
+2. Click "Start your project" and sign up (GitHub login works well)
+3. Click "New Project"
+4. Fill in:
+   - Organization:  Create one if prompted (free tier is fine)
+   - Project name:  finance-tracker  (or any name you prefer)
+   - Database password:  Choose a STRONG password and SAVE IT somewhere safe
+   - Region:  Pick the closest to you (e.g. South Asia / Mumbai if available)
+5. Click "Create new project"
+6. Wait 1–2 minutes for the project to finish provisioning
+
+
+--------------------------------------------------------------------------------
+STEP 2: RETRIEVE YOUR DATABASE URLs
+--------------------------------------------------------------------------------
+
+1. In the Supabase dashboard, open your project
+2. In the left sidebar, click:  Project Settings  (gear icon at bottom)
+3. Click:  Database
+4. Scroll down to the section:  "Connection string"
+
+You will see two tabs that matter:
+
+  A) URI          →  Use this for DATABASE_URL
+  B) Session pooler / Transaction pooler  →  Use for serverless (Vercel)
+
+--- For local development (direct connection) ---
+
+5. Under "Connection string", select tab:  URI
+6. Mode:  Session
+7. Copy the string. It looks like:
+
+   postgresql://postgres.[PROJECT-REF]:[YOUR-PASSWORD]@aws-0-[region].pooler.supabase.com:5432/postgres
+
+   OR (older format):
+
+   postgresql://postgres:[YOUR-PASSWORD]@db.[PROJECT-REF].supabase.co:5432/postgres
+
+8. Replace [YOUR-PASSWORD] with the database password you set in Step 1
+
+--- For Vercel / production (pooled connection) ---
+
+9. Under "Connection string", select tab:  URI
+10. Mode:  Transaction  (port 6543) — recommended for Prisma + serverless
+11. Copy that string for DATABASE_URL in production
+
+--- DIRECT_URL (required by Prisma migrations) ---
+
+12. Still on Project Settings → Database → Connection string
+13. Use the DIRECT connection (not pooler), port 5432:
+
+   postgresql://postgres:[YOUR-PASSWORD]@db.[PROJECT-REF].supabase.co:5432/postgres
+
+   Find [PROJECT-REF] on the same page under "Project ID" or in your project URL:
+   https://supabase.com/dashboard/project/[PROJECT-REF]
+
+
+--------------------------------------------------------------------------------
+STEP 3: ADD URLs TO YOUR .env FILE
+--------------------------------------------------------------------------------
+
+In your Finance Tracker project root, copy .env.example to .env:
+
+   cp .env.example .env        (Mac/Linux)
+   copy .env.example .env      (Windows)
+
+Edit .env and set:
+
+   # Pooled URL — used by the app at runtime (use Transaction pooler on Vercel)
+   DATABASE_URL="postgresql://postgres.[PROJECT-REF]:[PASSWORD]@aws-0-[region].pooler.supabase.com:6543/postgres?pgbouncer=true"
+
+   # Direct URL — used by Prisma migrate / db push (always port 5432, no pooler)
+   DIRECT_URL="postgresql://postgres:[PASSWORD]@db.[PROJECT-REF].supabase.co:5432/postgres"
+
+   BETTER_AUTH_SECRET="generate-a-random-string-at-least-32-characters-long"
+   BETTER_AUTH_URL="http://localhost:3000"
+   NEXT_PUBLIC_APP_URL="http://localhost:3000"
+
+Generate BETTER_AUTH_SECRET (optional):
+   - Open https://generate-secret.vercel.app/32
+   - Or run:  openssl rand -base64 32
+
+
+--------------------------------------------------------------------------------
+STEP 4: PUSH THE DATABASE SCHEMA
+--------------------------------------------------------------------------------
+
+From the Finance Tracker project folder:
+
+   npm run db:push
+   npm run db:seed
+
+If successful, tables are created in Supabase. Verify in Supabase:
+   Table Editor (left sidebar) — you should see users, bank_accounts, etc.
+
+
+--------------------------------------------------------------------------------
+STEP 5: RUN THE APP LOCALLY
+--------------------------------------------------------------------------------
+
+   npm run dev
+
+Open http://localhost:3000 and register a new account.
+
+
+--------------------------------------------------------------------------------
+STEP 6: DEPLOY TO VERCEL (OPTIONAL)
+--------------------------------------------------------------------------------
+
+1. Push code to GitHub
+2. Import repo at https://vercel.com
+3. In Vercel → Project → Settings → Environment Variables, add:
+
+   DATABASE_URL     = Transaction pooler URI (port 6543, ?pgbouncer=true)
+   DIRECT_URL       = Direct URI (port 5432)
+   BETTER_AUTH_SECRET
+   BETTER_AUTH_URL  = https://your-app.vercel.app
+   NEXT_PUBLIC_APP_URL = https://your-app.vercel.app
+
+4. Redeploy after saving env vars
+5. Run db:push once against production (from your machine with production .env)
+
+
+--------------------------------------------------------------------------------
+QUICK REFERENCE — WHERE TO FIND EACH VALUE
+--------------------------------------------------------------------------------
+
+| What you need      | Where in Supabase                                      |
+|--------------------|--------------------------------------------------------|
+| Project ref        | Dashboard URL or Settings → General → Reference ID    |
+| Database password  | Set at project creation (reset: Settings → Database)  |
+| DATABASE_URL       | Settings → Database → Connection string → URI (pooler)|
+| DIRECT_URL         | Settings → Database → Connection string → URI (direct)|
+| Host (direct)      | db.[PROJECT-REF].supabase.co                          |
+| Host (pooler)      | aws-0-[region].pooler.supabase.com                    |
+| Port direct        | 5432                                                   |
+| Port pooler        | 6543 (transaction mode)                                |
+
+
+--------------------------------------------------------------------------------
+TROUBLESHOOTING
+--------------------------------------------------------------------------------
+
+"Can't reach database server"
+  → Check password has no unescaped special characters in the URL
+  → URL-encode special chars in password (@ → %40, # → %23, etc.)
+  → Confirm project is not paused (free tier pauses after inactivity)
+
+"prepared statement already exists" (Prisma + pooler)
+  → Add ?pgbouncer=true to DATABASE_URL
+  → Use Transaction pooler (port 6543) for DATABASE_URL
+  → Keep DIRECT_URL on port 5432 for migrations only
+
+"migrate / db push fails"
+  → Use DIRECT_URL (direct connection, not pooler)
+  → Temporarily set DATABASE_URL = DIRECT_URL for local db:push only
+
+Forgot database password
+  → Supabase → Settings → Database → "Reset database password"
+
+Tables empty after seed
+  → npm run db:seed only seeds default categories globally
+  → User accounts/categories are created when you register in the app
+
+
+--------------------------------------------------------------------------------
+EXAMPLE .env (replace placeholders)
+--------------------------------------------------------------------------------
+
+DATABASE_URL="postgresql://postgres.abcdefghijklmnop:MyStr0ngP%40ss@aws-0-ap-south-1.pooler.supabase.com:6543/postgres?pgbouncer=true"
+DIRECT_URL="postgresql://postgres:MyStr0ngP%40ss@db.abcdefghijklmnop.supabase.co:5432/postgres"
+BETTER_AUTH_SECRET="your-32-char-or-longer-random-secret-here"
+BETTER_AUTH_URL="http://localhost:3000"
+GOOGLE_CLIENT_ID=""
+GOOGLE_CLIENT_SECRET=""
+NEXT_PUBLIC_APP_URL="http://localhost:3000"
+
+
+================================================================================
+  End of guide — Finance Tracker
+================================================================================

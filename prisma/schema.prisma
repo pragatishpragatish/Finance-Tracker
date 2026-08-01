@@ -1,0 +1,474 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ─── Better Auth Tables ───────────────────────────────────────────────────────
+
+model User {
+  id            String    @id @default(cuid())
+  name          String
+  email         String    @unique
+  emailVerified Boolean   @default(false)
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // User preferences
+  currency String @default("INR")
+  language String @default("en")
+  theme    String @default("system")
+
+  sessions              Session[]
+  accounts              Account[]
+  bankAccounts          BankAccount[]
+  transactions          Transaction[]
+  transfers             Transfer[]
+  categories            Category[]
+  tags                  Tag[]
+  investments           Investment[]
+  loans                 Loan[]
+  goals                 Goal[]
+  budgets               Budget[]
+  recurringTransactions RecurringTransaction[]
+  portfolioSnapshots    PortfolioSnapshot[]
+  monthlySnapshots      MonthlySnapshot[]
+  notifications         Notification[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("verifications")
+}
+
+// ─── Finance Models ───────────────────────────────────────────────────────────
+
+enum AccountType {
+  SAVINGS
+  CURRENT
+  CREDIT
+  WALLET
+  INVESTMENT
+  OTHER
+}
+
+model BankAccount {
+  id              String      @id @default(cuid())
+  userId          String
+  name            String
+  bankName        String
+  accountType     AccountType @default(SAVINGS)
+  openingBalance  Decimal     @default(0) @db.Decimal(15, 2)
+  currentBalance  Decimal     @default(0) @db.Decimal(15, 2)
+  creditLimit     Decimal?    @db.Decimal(15, 2)
+  statementDay    Int?
+  paymentDueDay   Int?
+  color           String      @default("#10b981")
+  icon            String      @default("wallet")
+  isActive        Boolean     @default(true)
+  isDefault       Boolean     @default(false)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+  transfersFrom Transfer[]   @relation("TransferFrom")
+  transfersTo   Transfer[]   @relation("TransferTo")
+
+  @@index([userId])
+  @@map("bank_accounts")
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+  TRANSFER
+  INVESTMENT
+  LOAN
+  REFUND
+}
+
+model Transaction {
+  id          String          @id @default(cuid())
+  userId      String
+  date        DateTime
+  amount      Decimal         @db.Decimal(15, 2)
+  type        TransactionType
+  categoryId  String?
+  merchant    String?
+  description String?
+  notes       String?
+  accountId   String
+  tagId       String?
+  receipt     String?
+  transferId  String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account  BankAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  category Category?   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  tag      Tag?        @relation(fields: [tagId], references: [id], onDelete: SetNull)
+  transfer Transfer?   @relation(fields: [transferId], references: [id], onDelete: SetNull)
+
+  @@index([userId, date])
+  @@index([accountId])
+  @@index([categoryId])
+  @@index([type])
+  @@map("transactions")
+}
+
+model Transfer {
+  id            String   @id @default(cuid())
+  userId        String
+  fromAccountId String
+  toAccountId   String
+  amount        Decimal  @db.Decimal(15, 2)
+  date          DateTime
+  description   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fromAccount BankAccount   @relation("TransferFrom", fields: [fromAccountId], references: [id])
+  toAccount   BankAccount   @relation("TransferTo", fields: [toAccountId], references: [id])
+  transactions Transaction[]
+
+  @@index([userId])
+  @@map("transfers")
+}
+
+enum CategoryType {
+  INCOME
+  EXPENSE
+  BOTH
+}
+
+model Category {
+  id        String       @id @default(cuid())
+  userId    String?
+  name      String
+  icon      String       @default("tag")
+  color     String       @default("#64748b")
+  type      CategoryType @default(EXPENSE)
+  isDefault Boolean      @default(false)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  user         User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+  budgets      Budget[]
+
+  @@index([userId])
+  @@map("categories")
+}
+
+model Tag {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String
+  color     String   @default("#64748b")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@unique([userId, name])
+  @@map("tags")
+}
+
+enum InvestmentType {
+  MUTUAL_FUND
+  STOCK
+  CRYPTO
+  BOND
+  GOLD
+  OTHER
+}
+
+model Investment {
+  id            String         @id @default(cuid())
+  userId        String
+  type          InvestmentType
+  name          String
+  // Mutual Fund fields
+  amc           String?
+  scheme        String?
+  folio         String?
+  sipAmount     Decimal?       @db.Decimal(15, 2)
+  // Stock fields
+  ticker        String?
+  exchange      String?
+  // Crypto fields
+  coin          String?
+  network       String?
+  wallet        String?
+  // Bond fields
+  bondType      String?
+  interestRate  Decimal?       @db.Decimal(5, 2)
+  maturityDate  DateTime?
+  coupon        Decimal?       @db.Decimal(15, 2)
+  // Common fields
+  purchaseDate  DateTime
+  units         Decimal        @db.Decimal(15, 6)
+  averageCost   Decimal        @db.Decimal(15, 2)
+  currentPrice  Decimal        @default(0) @db.Decimal(15, 2)
+  currentValue  Decimal        @default(0) @db.Decimal(15, 2)
+  realizedGain  Decimal        @default(0) @db.Decimal(15, 2)
+  xirr          Decimal?       @db.Decimal(8, 4)
+  cagr          Decimal?       @db.Decimal(8, 4)
+  isActive      Boolean        @default(true)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("investments")
+}
+
+enum LoanType {
+  HOME
+  CAR
+  EDUCATION
+  PERSONAL
+  OTHER
+}
+
+enum PartPaymentStrategy {
+  REDUCE_TENURE
+  REDUCE_EMI
+}
+
+model Loan {
+  id                String   @id @default(cuid())
+  userId            String
+  name              String
+  type              LoanType @default(PERSONAL)
+  lender            String?
+  principal         Decimal  @db.Decimal(15, 2)
+  interestRate      Decimal  @db.Decimal(5, 2)
+  emi               Decimal  @db.Decimal(15, 2)
+  outstanding       Decimal  @db.Decimal(15, 2)
+  remainingMonths   Int
+  startDate         DateTime
+  nextEmiDate       DateTime?
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  amortizationItems AmortizationItem[]
+  partPayments      LoanPartPayment[]
+
+  @@index([userId])
+  @@map("loans")
+}
+
+model LoanPartPayment {
+  id          String              @id @default(cuid())
+  loanId      String
+  amount      Decimal             @db.Decimal(15, 2)
+  paymentDate DateTime
+  strategy    PartPaymentStrategy @default(REDUCE_TENURE)
+  notes       String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  loan Loan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@index([loanId])
+  @@map("loan_part_payments")
+}
+
+model AmortizationItem {
+  id            String   @id @default(cuid())
+  loanId        String
+  month         Int
+  paymentDate   DateTime
+  emi           Decimal  @db.Decimal(15, 2)
+  principal     Decimal  @db.Decimal(15, 2)
+  interest      Decimal  @db.Decimal(15, 2)
+  balance       Decimal  @db.Decimal(15, 2)
+  isPaid        Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  loan Loan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@index([loanId])
+  @@map("amortization_items")
+}
+
+model Goal {
+  id          String    @id @default(cuid())
+  userId      String
+  name        String
+  target      Decimal   @db.Decimal(15, 2)
+  current     Decimal   @default(0) @db.Decimal(15, 2)
+  deadline    DateTime?
+  icon        String    @default("target")
+  color       String    @default("#10b981")
+  isCompleted Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("goals")
+}
+
+model Budget {
+  id         String   @id @default(cuid())
+  userId     String
+  categoryId String
+  amount     Decimal  @db.Decimal(15, 2)
+  month      Int
+  year       Int
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, categoryId, month, year])
+  @@index([userId, month, year])
+  @@map("budgets")
+}
+
+enum RecurrenceFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+model RecurringTransaction {
+  id          String              @id @default(cuid())
+  userId      String
+  amount      Decimal             @db.Decimal(15, 2)
+  type        TransactionType
+  categoryId  String?
+  merchant    String?
+  description String?
+  accountId   String?
+  frequency   RecurrenceFrequency @default(MONTHLY)
+  nextDate    DateTime
+  isActive    Boolean             @default(true)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("recurring_transactions")
+}
+
+model PortfolioSnapshot {
+  id         String   @id @default(cuid())
+  userId     String
+  date       DateTime
+  totalValue Decimal  @db.Decimal(15, 2)
+  breakdown  Json
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, date])
+  @@map("portfolio_snapshots")
+}
+
+model MonthlySnapshot {
+  id              String   @id @default(cuid())
+  userId          String
+  month           Int
+  year            Int
+  income          Decimal  @default(0) @db.Decimal(15, 2)
+  expenses        Decimal  @default(0) @db.Decimal(15, 2)
+  savings         Decimal  @default(0) @db.Decimal(15, 2)
+  savingsRate     Decimal  @default(0) @db.Decimal(5, 2)
+  cashBalance     Decimal  @default(0) @db.Decimal(15, 2)
+  investmentValue Decimal  @default(0) @db.Decimal(15, 2)
+  loanOutstanding Decimal  @default(0) @db.Decimal(15, 2)
+  netWorth        Decimal  @default(0) @db.Decimal(15, 2)
+  createdAt       DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, month, year])
+  @@map("monthly_snapshots")
+}
+
+enum NotificationType {
+  EMI_DUE
+  SIP_DUE
+  SUBSCRIPTION
+  BUDGET_EXCEEDED
+  GOAL_ACHIEVED
+  INVESTMENT_PRICE_UPDATE
+  GENERAL
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType @default(GENERAL)
+  title     String
+  message   String
+  isRead    Boolean          @default(false)
+  link      String?
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
